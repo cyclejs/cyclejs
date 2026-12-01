@@ -115,16 +115,34 @@ function main(source) {
 
 ## Error handling
 
-You can handle errors using standard xstream or RxJS operators. The response stream is a stream of streams, i.e. each response will be its own stream so usually you want to catch errors for that single response stream:
+Each request has its own response stream. Handle recoverable errors inside that stream before flattening the responses. Then a failed request can produce an error value, and the same subscription can still receive the next request's result.
 
 ```js
-sources.HTTP
+// xstream
+const result$ = sources.HTTP
   .select('hello')
-  .map((response$) =>
-    response$.replaceError(() => xs.of(errorObject))
-  ).flatten()
+  .map(response$ => response$
+    .map(response => ({ok: true, response}))
+    .replaceError(error => xs.of({ok: false, error}))
+  )
+  .flatten();
 ```
-For more information, refer to the [xstream documentation for replaceError](https://github.com/staltz/xstream#replaceError) or the [RxJS documention for catch](https://github.com/Reactive-Extensions/RxJS/blob/master/doc/api/core/operators/catch.md).
+
+For the RxJS adapter, put `catchError` inside the mapping callback. This example uses `concatMap` to consume the response streams in request order.
+
+```js
+import {of} from 'rxjs';
+import {catchError, concatMap, map} from 'rxjs/operators';
+
+const result$ = sources.HTTP.select('hello').pipe(
+  concatMap(response$ => response$.pipe(
+    map(response => ({ok: true, response})),
+    catchError(error => of({ok: false, error}))
+  ))
+);
+```
+
+If the first `hello` request returns HTTP 500 and the next succeeds, the result stream emits `{ok: false, error}` followed by `{ok: true, response}`. Applying the error operator to the flattened stream would replace the entire stream on its first error. With xstream, `flatten()` listens to the latest response stream. Use `flattenConcurrently()` from `xstream/extra/flattenConcurrently` if you need to keep listening to overlapping responses.
 
 ## More information
 
