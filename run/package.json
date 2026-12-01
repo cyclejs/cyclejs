@@ -60,8 +60,9 @@
     "changelog": "cd .. && node .scripts/update-changelogs.js run",
     "test": "mocha test/*.ts --require ts-node/register --exit",
     "test-ci": "../.scripts/retry.sh pnpm test",
-    "move-adapt": "cp lib/cjs/adapt.* lib/",
-    "prepublishOnly": "pnpm run build && pnpm test"
+    "move-adapt": "tsc --project tsconfig.adapt.json",
+    "test-adapt-entrypoint": "node scripts/check-adapt-entrypoint.js",
+    "prepublishOnly": "pnpm run build && pnpm test && pnpm run test-adapt-entrypoint"
   },
   "publishConfig": {
     "access": "public"
