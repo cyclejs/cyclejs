@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.common.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "rootDir": "./compat",
+    "outDir": "./lib"
+  },
+  "files": ["compat/adapt.ts"]
+}
