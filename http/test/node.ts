@@ -1,7 +1,7 @@
 import 'symbol-observable'; //tslint:disable-line
 import * as assert from 'assert';
-import {Observable, of} from 'rxjs';
-import {mergeAll} from 'rxjs/operators';
+import {Observable, of, Subject} from 'rxjs';
+import {catchError, concatMap, map, mergeAll, take} from 'rxjs/operators';
 import {setup} from '@cycle/rxjs-run';
 import {HTTPSource, makeHTTPDriver} from '../src/rxjs';
 import {runTests} from './browser/common';
@@ -141,6 +141,40 @@ describe('HTTP Driver in Node.js', function() {
       });
 
     run();
+  });
+
+  it('should receive a later response when recovering from a single request error', function(done) {
+    const category = 'recoverable';
+    const requests = new Subject<{url: string; category: string}>();
+    const {sources, run} = setup(() => ({HTTP: requests}), {
+      HTTP: makeHTTPDriver(),
+    });
+    const statuses: number[] = [];
+    sources.HTTP.select(category)
+      .pipe(
+        concatMap(response$ => response$.pipe(
+          map(response => response.status),
+          catchError(error => of(error.status))
+        )),
+        take(2)
+      )
+      .subscribe({
+        next(status) {
+          statuses.push(status);
+          if (statuses.length === 1) {
+            requests.next({url: uri + '/hello', category});
+          }
+        },
+        error: done,
+        complete() {
+          dispose();
+          assert.deepStrictEqual(statuses, [500, 200]);
+          done();
+        },
+      });
+
+    const dispose = run();
+    requests.next({url: uri + '/error', category});
   });
 
   it('should call next() when ok is specified for an error status', function(done) {
