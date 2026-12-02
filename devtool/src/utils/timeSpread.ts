@@ -1,4 +1,4 @@
-import {Operator, Stream} from 'xstream';
+import {InternalListener, Operator, Stream} from 'xstream';
 
 class TimeSpreadOperator<T> implements Operator<T, Array<T>> {
   public type = 'timeSpread';
@@ -22,8 +22,8 @@ class TimeSpreadOperator<T> implements Operator<T, Array<T>> {
     this.DURATION_AS_FAST = 28 * period;
   }
 
-  public _start(out: Stream<Array<T>>): void {
-    this.out = out;
+  public _start(out: InternalListener<Array<T>>): void {
+    this.out = out as Stream<Array<T>>;
     this.ins._add(this);
   }
 

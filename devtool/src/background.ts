@@ -1,48 +1,39 @@
-let portToLauncher: chrome.runtime.Port | null = null;
+const launchers = new Map<number, Set<chrome.runtime.Port>>();
 
-// Setup BACKGROUND<=>LAUNCHER (wrapping a panel) communication
-chrome.runtime.onConnect.addListener(function(port) {
-  // inspectedTabs[port.sender.id] = port;
-  portToLauncher = port;
-  const devToolsListener = function(rawMessage: any, sender: chrome.runtime.Port) {
-    // const message = JSON.parse(rawMessage);
-    // alert('BACKGROUND on this port message: ' + rawMessage)
-    // OPTIONAL: communicate to the USER PAGE through an injected script
-  };
-  // alert('BACKGROUND connecting to a launcher port');
-  port.onMessage.addListener(devToolsListener);
-
-  port.onDisconnect.addListener(function() {
-    port.onMessage.removeListener(devToolsListener);
+chrome.runtime.onConnect.addListener(port => {
+  const match = /^cyclejs:(\d+)$/.exec(port.name);
+  if (!match || !port.sender || !port.sender.url ||
+      port.sender.url.indexOf(chrome.runtime.getURL('')) !== 0) {
+    return;
+  }
+  const tabId = Number(match[1]);
+  const ports = launchers.get(tabId) || new Set<chrome.runtime.Port>();
+  ports.add(port);
+  launchers.set(tabId, ports);
+  port.onDisconnect.addListener(() => {
+    ports.delete(port);
+    if (!ports.size) {
+      launchers.delete(tabId);
+    }
   });
 });
 
-interface BackgroundMessage {
-  type: 'panelData' | 'tabLoading';
-  data?: Object;
-  tabId?: number;
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (typeof message === 'string' && sender.tab && sender.tab.id !== undefined &&
+      (!sender.frameId || sender.frameId === 0)) {
+    sendToLaunchers(sender.tab.id, {type: 'panelData', data: message});
+  }
+});
+
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.status === 'complete') {
+    sendToLaunchers(tabId, {type: 'newDocument'});
+  }
+});
+
+function sendToLaunchers(tabId: number, message: Object) {
+  const ports = launchers.get(tabId);
+  if (ports) {
+    ports.forEach(port => port.postMessage(message));
+  }
 }
-
-// From the CONTENT SCRIPT
-chrome.runtime.onMessage.addListener(function (message, sender) {
-  // alert('BACKGROUND got general message ' + JSON.stringify(message))
-  if (portToLauncher) {
-    // To the LAUNCHER port
-    portToLauncher.postMessage({type: 'panelData', data: message} as BackgroundMessage);
-  }
-});
-
-// Necessary to avoid the background detecting a reload triggered from the
-// launcher and then causing the launcher to reload, and repeating this process
-// in an infinite cycle, we need to keep track of even/odd instances of reload.
-let reloaded = 0; // number of times reloaded
-
-chrome.tabs.onUpdated.addListener(function (tabId, changeInfo, tab) {
-  // alert('BACKGROUND a tab was updated');
-  if (portToLauncher && changeInfo.status === 'loading') {
-    if (reloaded % 2 === 0) {
-      portToLauncher.postMessage({ type: 'tabLoading', tabId } as BackgroundMessage);
-    }
-    reloaded += 1;
-  }
-});

@@ -1,71 +1,73 @@
 import {ZapSpeed} from './panel/model';
 
-let code = '';
-
-// Settings that last only while the DevTool is open.
-const sessionSettings: SessionSettings = {
-  zapSpeed: 'normal',
-};
-
-// Create a panel
-// alert('LAUNCHER will create panel')
-chrome.devtools.panels.create('Cycle.js', '128.png', 'panel.html', function (extensionPanel) {
-  // alert('LAUNCHER is currently creating panel')
-  const portToBackground = chrome.runtime.connect({name: 'cyclejs'});
-  extensionPanel.onShown.addListener(function (panelWindow) {
-    loadGraphSerializerCode();
-    if (!panelWindow['postMessageToBackground']) {
-      // Setup PANEL=>BACKGROUND communication
-      panelWindow['postMessageToBackground'] = function postMessageToBackground(msg: Object) {
-        portToBackground.postMessage(msg);
-      };
-
-      // Setup PANEL=>GRAPH SERIALIZER communication
-      panelWindow['postMessageToGraphSerializer'] =
-        function postMessageToGraphSerializer(msg: string) {
-          // alert('LAUNCHER is relaying message from panel to graphSerializer: ' + msg);
-          if (msg === 'slow' || msg === 'normal' || msg === 'fast') {
-            sessionSettings.zapSpeed = msg as ZapSpeed;
-          }
-          chrome.devtools.inspectedWindow.eval(`window.receivePanelMessage('${msg}');`);
-        };
-
-      // Setup BACKGROUND=>PANEL communication
-      portToBackground.onMessage.addListener(function (message: BackgroundMessage) {
-        // alert('LAUNCHER relaying message from BACKGROUND to PANEL: ' + JSON.stringify(message))
-        if (message.type === 'panelData' && typeof panelWindow['postMessage'] === 'function') {
-          panelWindow['postMessage']({__fromCyclejsDevTool: true, data: message.data}, '*');
-        } else if (message.type === 'tabLoading'
-        && message.tabId === chrome.devtools.inspectedWindow.tabId) {
-          const settings = `
-            window.CyclejsDevToolSettings = ${JSON.stringify(sessionSettings)};
-          `;
-          chrome.devtools.inspectedWindow.reload({
-            injectedScript: `${settings} ${code}`,
-          });
-        }
-      });
-    }
-
-    // alert('LAUNCHER will eval the graphSerializer source code')
-    const settings = `
-      window.CyclejsDevToolSettings = ${JSON.stringify(sessionSettings)};
-    `;
-    chrome.devtools.inspectedWindow.eval(settings + loadGraphSerializerCode());
-  });
-});
-
 export interface SessionSettings {
   zapSpeed: ZapSpeed;
 }
 
-function loadGraphSerializerCode() {
-  let xhr: XMLHttpRequest;
-  if (!code) {
-    xhr = new XMLHttpRequest();
-    xhr.open('GET', chrome.extension.getURL('/graphSerializer.js'), false);
-    xhr.send();
-    code = xhr.responseText;
+const sessionSettings: SessionSettings = {zapSpeed: 'normal'};
+const inspected = chrome.devtools.inspectedWindow;
+let serializer: Promise<string> | undefined;
+
+function attach() {
+  if (!serializer) {
+    serializer = fetch(chrome.runtime.getURL('graphSerializer.js')).then(response => {
+      if (!response.ok) {
+        throw new Error('Could not load the Cycle.js graph serializer');
+      }
+      return response.text();
+    });
   }
-  return code;
+  serializer.then(code => {
+    const settings = JSON.stringify(sessionSettings);
+    inspected.eval(
+      'window.CyclejsDevToolSettings = ' + settings + ';\n' +
+      'if (!window.CyclejsDevTool_startGraphSerializer) {\n' + code + '\n} ' +
+      'else if (window.Cyclejs && window.Cyclejs.sinks) {' +
+      'window.CyclejsDevTool_startGraphSerializer(window.Cyclejs.sinks); }',
+    );
+  }).catch(error => {
+    serializer = undefined;
+    console.error(error);
+  });
 }
+
+chrome.devtools.panels.create('Cycle.js', '128.png', 'panel.html', panel => {
+  let panelWindow: Window | undefined;
+  let latest: string | undefined;
+  function showGraph() {
+    if (panelWindow && latest !== undefined) {
+      panelWindow.postMessage({__fromCyclejsDevTool: true, data: latest}, '*');
+    }
+  }
+  function connect() {
+    const port = chrome.runtime.connect({name: 'cyclejs:' + inspected.tabId});
+    port.onMessage.addListener(raw => {
+      const message = raw as {type: string; data?: string};
+      if (message.type === 'panelData') {
+        latest = message.data;
+        showGraph();
+      } else if (message.type === 'newDocument' && panelWindow) {
+        latest = '';
+        showGraph();
+        attach();
+      }
+    });
+    port.onDisconnect.addListener(() => {
+      void chrome.runtime.lastError;
+      window.setTimeout(connect, 250);
+    });
+  }
+  connect();
+  panel.onShown.addListener(windowForPanel => {
+    panelWindow = windowForPanel as unknown as Window;
+    panelWindow['postMessageToGraphSerializer'] = (speed: ZapSpeed) => {
+      if (speed === 'slow' || speed === 'normal' || speed === 'fast') {
+        sessionSettings.zapSpeed = speed;
+        inspected.eval('if (window.receivePanelMessage) window.receivePanelMessage(' +
+          JSON.stringify(speed) + ')');
+      }
+    };
+    showGraph();
+    attach();
+  });
+});
