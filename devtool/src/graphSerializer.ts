@@ -1,5 +1,5 @@
 /* tslint:disable:max-file-line-count */
-import xs, {Stream, Listener} from 'xstream';
+import xs, {Stream, Listener, InternalProducer as XstreamProducer} from 'xstream';
 import {DevToolEnabledSource} from '@cycle/run';
 import debounce from 'xstream/extra/debounce';
 import * as dagre from 'dagre';
@@ -8,7 +8,7 @@ import {ZapSpeed} from './panel/model';
 import timeSpread from './utils/timeSpread';
 import {SessionSettings} from './launcher';
 
-interface InternalProducer {
+interface InternalProducer extends XstreamProducer<any> {
   type?: string;
 }
 
@@ -243,9 +243,9 @@ function setupZapping(
   );
 
   const stopZaps$: Stream<Array<any>> = actualZaps$
-    .mapTo([])
+    .mapTo([] as Array<any>)
     .compose(debounce(200))
-    .startWith([]);
+    .startWith([] as Array<any>);
 
   const zaps$ = xs.merge(actualZaps$, stopZaps$);
 
@@ -308,7 +308,7 @@ function sinksAreXStream(sinks: Object | null): boolean {
 
 interface GraphSerializerSources {
   id: Stream<string>;
-  DebugSinks: Stream<Object | null>;
+  DebugSinks: Stream<Object>;
   FromPanel: Stream<string>;
   Settings: Stream<SessionSettings>;
 }
@@ -321,7 +321,7 @@ function GraphSerializer(
   sources: GraphSerializerSources,
 ): GraphSerializerSinks {
   const zapSpeed$ = sources.Settings
-    .map(settings =>
+    .map<Stream<ZapSpeed>>(settings =>
       (sources.FromPanel as Stream<ZapSpeed>).startWith(settings.zapSpeed),
     )
     .flatten();
@@ -353,11 +353,18 @@ const panelMessage$ = xs.create<string>({
 });
 
 let started = false;
+let discoveryTimer: number | undefined;
 
 function startGraphSerializer(appSinks: Object | null) {
   if (started) {
     return;
   }
+  if (appSinks === null) {
+    document.dispatchEvent(new CustomEvent('CyclejsDevToolEvent', {detail: ''}));
+    return;
+  }
+  started = true;
+  window.clearTimeout(discoveryTimer);
   const serializerSources: GraphSerializerSources = {
     id: xs.of(`graph-${Math.round(Math.random() * 1000000000)}`),
     DebugSinks: xs.of(appSinks),
@@ -379,18 +386,22 @@ function startGraphSerializer(appSinks: Object | null) {
     },
     complete: () => {},
   });
-  started = true;
 }
 
 window['CyclejsDevTool_startGraphSerializer'] = startGraphSerializer;
 
-const intervalID = setInterval(function() {
-  if (window['Cyclejs'] && window['Cyclejs'].sinks) {
-    clearInterval(intervalID);
-    startGraphSerializer(window['Cyclejs'].sinks);
-  } else {
-    clearInterval(intervalID);
-    startGraphSerializer(null);
+function discoverLegacyApp(remaining: number) {
+  if (started) {
+    return;
   }
-}, 50);
+  const cycle = window['Cyclejs'];
+  if (cycle && cycle.sinks) {
+    startGraphSerializer(cycle.sinks);
+  } else if (remaining > 0) {
+    discoveryTimer = window.setTimeout(() => discoverLegacyApp(remaining - 1), 100);
+  }
+}
+
+startGraphSerializer(null);
+discoverLegacyApp(200);
 /* tslint:enable:max-file-line-count */

@@ -1,19 +1,18 @@
-window.addEventListener('message', function (evt) {
-  // alert('CONTENT SCRIPT got a message')
-  const eventData = evt.data;
-  if (typeof eventData === 'object'
-  && eventData !== null
-  && eventData.hasOwnProperty('__fromCyclejsDevTool')
-  && eventData.__fromCyclejsDevTool) {
-    // alert('CONTENT SCRIPT will send message')
-    chrome.runtime.sendMessage(eventData);
+function sendGraph(data: any) {
+  if (typeof data === 'string') {
+    chrome.runtime.sendMessage(data, () => {
+      void chrome.runtime.lastError;
+    });
+  }
+}
+
+window.addEventListener('message', evt => {
+  const data = evt.data;
+  if (evt.source === window && data && data.__fromCyclejsDevTool === true) {
+    sendGraph(data.data);
   }
 });
 
-document.addEventListener('CyclejsDevToolEvent', function (evt: CustomEvent) {
-  // alert('CONTENT SCRIPT got CyclejsDevToolEvent, detail: ' + evt.detail);
-  // Send to BACKGROUND
-  chrome.runtime.sendMessage(evt.detail);
+document.addEventListener('CyclejsDevToolEvent', evt => {
+  sendGraph((evt as CustomEvent).detail);
 });
-
-// alert('CONTENT SCRIPT started');

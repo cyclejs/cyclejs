@@ -63,7 +63,7 @@ export function startPanel(graph$: Stream<string>): void {
   const domSinkProxy = xs.create<VNode>();
   const domSource = domDriver(domSinkProxy);
 
-  const panelSources = {graph: graph$, DOM: domSource};
+  const panelSources = {graph: graph$, DOM: domSource as unknown as DOMSource};
   const panelSinks = Panel(panelSources);
 
   styles.inject();

@@ -7,10 +7,7 @@
     "128": "128.png"
   },
   "background": {
-    "scripts": [
-      "background.js"
-    ],
-    "persistent": false
+    "service_worker": "background.js"
   },
   "content_scripts": [
     {
@@ -20,16 +17,9 @@
       "js": [
         "contentScript.js"
       ],
-      "run_at": "document_end",
-      "all_frames": true
+      "run_at": "document_start"
     }
   ],
-  "content_security_policy": "script-src 'self' 'unsafe-eval'; object-src 'self'",
-  "minimum_chrome_version": "22.0",
-  "permissions": [
-    "tabs",
-    "contextMenus",
-    "<all_urls>"
-  ],
-  "manifest_version": 2
+  "minimum_chrome_version": "88",
+  "manifest_version": 3
 }
