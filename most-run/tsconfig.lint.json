@@ -2,7 +2,9 @@
   "extends": "./tsconfig.json",
   "files": [
     "src/index.ts",
+    "src/stream-adapters.ts",
     "test/run.ts",
-    "test/setup.ts"
+    "test/setup.ts",
+    "test/stream-adapters.ts"
   ]
 }
