@@ -3,7 +3,9 @@ import 'mocha';
 import * as assert from 'assert';
 import * as sinon from 'sinon';
 import {run, setup} from '../src/index';
-import * as most from 'most';
+import * as most from '@most/core';
+import {newDefaultScheduler} from '@most/scheduler';
+import {fromXstream} from '../src/stream-adapters';
 
 describe('run()', function() {
   it('should be a function', function() {
@@ -33,11 +35,11 @@ describe('run()', function() {
     const spy = sandbox.spy();
     function app(sources: any) {
       return {
-        other: sources.other.take(1).startWith('a'),
+        other: most.startWith('a', most.take(1, sources.other)),
       };
     }
     function driver() {
-      return most.of('b').tap(spy);
+      return most.tap(spy, most.now('b'));
     }
     const dispose = run(app, {other: driver});
     assert.strictEqual(typeof dispose, 'function');
@@ -53,17 +55,16 @@ describe('run()', function() {
 
     function main(sources: any): any {
       return {
-        other: sources.other.map(() => {
+        other: most.map(() => {
           throw new Error('malfunction');
-        }),
+        }, sources.other),
       };
     }
     function driver(xsSink: any) {
       most
-        .from(xsSink)
-        .drain()
+        .runEffects(fromXstream(xsSink), newDefaultScheduler())
         .catch(() => {});
-      return most.of('b');
+      return most.now('b');
     }
 
     let caught = false;

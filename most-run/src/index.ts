@@ -1,6 +1,6 @@
 import {Stream} from 'xstream';
-import * as most from 'most';
-import {Stream as MostStream} from 'most';
+import {Stream as MostStream} from '@most/types';
+import {fromXstream, toXstream} from './stream-adapters';
 import {setAdapt} from '@cycle/run/lib/adapt';
 import {
   setup as coreSetup,
@@ -34,7 +34,7 @@ export type MatchingDrivers<D extends Drivers, M extends Main> = Drivers &
       | (() => Sources<D>[k])
       | ((
           si: Stream<WidenStream<ToStream<Sinks<M>[k]>, GetValidInputs<D[k]>>>
-        ) => Sources<D>[k])
+        ) => Sources<D>[k]);
   };
 
 export interface CycleProgram<
@@ -53,7 +53,7 @@ export interface Engine<D extends Drivers> {
 }
 
 setAdapt(function adaptXstreamToMost(stream: Stream<any>): MostStream<any> {
-  return most.from(stream as any);
+  return fromXstream(stream);
 });
 
 /**
@@ -87,7 +87,7 @@ export function run<
   D extends MatchingDrivers<D, M>,
   M extends MatchingMain<D, M>
 >(main: M, drivers: D): DisposeFunction {
-  const program = coreSetup(main, drivers as any);
+  const program = setup(main, drivers);
   return program.run();
 }
 
@@ -123,7 +123,26 @@ export function setup<
   D extends MatchingDrivers<D, M>,
   M extends MatchingMain<D, M>
 >(main: M, drivers: D): CycleProgram<D, M> {
-  return coreSetup(main, drivers as any) as any;
+  let originalSinks: Sinks<M>;
+  const adaptedMain =
+    typeof main === 'function'
+      ? (sources: any) => {
+          originalSinks = main(sources);
+          const sinks: any = {};
+          Object.keys(originalSinks).forEach(name => {
+            const sink = originalSinks[name];
+            sinks[name] =
+              sink && typeof sink.run === 'function' ? toXstream(sink) : sink;
+          });
+          return sinks;
+        }
+      : main;
+  const program = coreSetup(adaptedMain as any, drivers as any);
+  return {
+    sources: program.sources,
+    sinks: originalSinks!,
+    run: program.run,
+  } as any;
 }
 
 export default run;

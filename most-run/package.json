@@ -28,7 +28,9 @@
   "homepage": "https://cycle.js.org",
   "dependencies": {
     "@cycle/run": "^5.2.0",
-    "most": "*",
+    "@most/core": "1.4.2",
+    "@most/scheduler": "^1.3.0",
+    "@most/types": "^1.1.0",
     "xstream": "*"
   },
   "devDependencies": {
