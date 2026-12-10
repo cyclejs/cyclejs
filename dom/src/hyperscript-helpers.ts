@@ -9,8 +9,8 @@ function isSelector(param: any): boolean {
   return isValidString(param) && (param[0] === '.' || param[0] === '#');
 }
 
-function createTagFunction(tagName: string): Function {
-  return function hyperscript(a: any, b?: any, c?: any): VNode {
+export function createTagFunction(tagName: string): HyperScriptHelperFn {
+  return function hyperscript(a?: any, b?: any, c?: any): VNode {
     const hasA = typeof a !== 'undefined';
     const hasB = typeof b !== 'undefined';
     const hasC = typeof c !== 'undefined';
@@ -205,6 +205,7 @@ const TAG_NAMES = [
   'script',
   'section',
   'select',
+  'slot',
   'small',
   'source',
   'span',
@@ -422,6 +423,7 @@ export interface HyperScriptHelpers {
   script: HyperScriptHelperFn;
   section: HyperScriptHelperFn;
   select: HyperScriptHelperFn;
+  slot: HyperScriptHelperFn;
   small: HyperScriptHelperFn;
   source: HyperScriptHelperFn;
   span: HyperScriptHelperFn;

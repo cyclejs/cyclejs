@@ -173,6 +173,13 @@ export {CycleDOMEvent} from './EventDelegator';
 export {h} from 'snabbdom';
 import hh, {HyperScriptHelperFn, SVGHelperFn} from './hyperscript-helpers';
 
+/**
+ * Creates a hyperscript helper for a tag such as `my-card`, with the same call
+ * signatures as `div`. This only creates VNodes; register custom elements and
+ * attach shadow roots separately, outside the view function.
+ */
+export {createTagFunction} from './hyperscript-helpers';
+
 export const svg: SVGHelperFn = hh.svg;
 export const a: HyperScriptHelperFn = hh.a;
 export const abbr: HyperScriptHelperFn = hh.abbr;
@@ -255,6 +262,7 @@ export const samp: HyperScriptHelperFn = hh.samp;
 export const script: HyperScriptHelperFn = hh.script;
 export const section: HyperScriptHelperFn = hh.section;
 export const select: HyperScriptHelperFn = hh.select;
+export const slot: HyperScriptHelperFn = hh.slot;
 export const small: HyperScriptHelperFn = hh.small;
 export const source: HyperScriptHelperFn = hh.source;
 export const span: HyperScriptHelperFn = hh.span;
