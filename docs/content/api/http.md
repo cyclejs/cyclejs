@@ -115,16 +115,53 @@ function main(source) {
 
 ## Error handling
 
-You can handle errors using standard xstream or RxJS operators. The response stream is a stream of streams, i.e. each response will be its own stream so usually you want to catch errors for that single response stream:
+You can handle errors using standard xstream or RxJS operators. The response source is a stream of streams: each request gets its own response stream. That distinction matters, because **an error terminates the stream it occurs on**:
+
+- If a response stream errors and nothing catches it before the metastream is flattened (e.g. with `flatten()` or `mergeAll()`), the error propagates to the flattened stream and terminates it. The HTTP source will not emit responses for any later requests, so your application appears to "stop sending requests" after the first failure.
+- If instead you catch the error on each *inner* response stream, the failure is contained to that single request, and later requests keep working. This is the way to recover from errors.
+
+So, catch errors per response, before flattening:
 
 ```js
+// xstream
 sources.HTTP
   .select('hello')
   .map((response$) =>
     response$.replaceError(() => xs.of(errorObject))
   ).flatten()
 ```
-For more information, refer to the [xstream documentation for replaceError](https://github.com/staltz/xstream#replaceError) or the [RxJS documention for catch](https://github.com/Reactive-Extensions/RxJS/blob/master/doc/api/core/operators/catch.md).
+
+```js
+// RxJS
+sources.HTTP
+  .select('hello')
+  .pipe(
+    mergeMap((response$) =>
+      response$.pipe(catchError(() => of(errorObject)))
+    )
+  )
+```
+
+The same applies to the other flattening strategies (`switch`, `concatAll`, `switchMap`, `concatMap`, ...): apply the error handling to the inner response stream first, then flatten.
+
+A common pattern is to convert the error into a regular value, so the view can render an error message and the application can simply issue new requests afterwards, which will succeed once the failure condition (e.g. a network outage) is gone:
+
+```js
+// xstream: turn an errored response into a value, keep going
+const response$ = sources.HTTP
+  .select()
+  .map((response$) =>
+    response$.replaceError((err) => xs.of({err}))
+  ).flatten();
+
+const result$ = response$.map((res) =>
+  res.err ? `Request failed: ${res.err.message}` : res.text
+);
+```
+
+Note that an HTTP error *status* (such as 404 or 500) also errors the response stream by default, because the driver uses superagent. If you would rather receive such responses as normal values, use the `ok` request option, e.g. `ok: (res) => res.status < 500`, or catch them per response as shown above (the error object has `status` and `response` properties).
+
+For more information, refer to the [xstream documentation for replaceError](https://github.com/staltz/xstream#replaceError) or the [RxJS documentation for catchError](https://rxjs.dev/api/operators/catchError).
 
 ## More information
 
