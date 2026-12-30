@@ -115,6 +115,78 @@ function WSDriver(/* no sinks */) {
 }
 ```
 
+### Reading window events during a drag
+
+Press a handle, move off it and release over another element. A listener
+on the handle alone can miss the release. Let the DOM source tell us
+where the press started and a read-only driver tell us when to stop.
+
+Here is a complete xstream example for a browser page with a
+`<div id="app"></div>` mount point. The driver receives its event target
+at setup time, so neither `main` nor the state calculation reads a global.
+
+```javascript
+import xs from 'xstream';
+import fromEvent from 'xstream/extra/fromEvent';
+import {run} from '@cycle/run';
+import {button, makeDOMDriver} from '@cycle/dom';
+
+function makeWindowDriver(target) {
+  return function windowDriver() {
+    return {
+      events(type, capture = false) {
+        return fromEvent(target, type, capture);
+      },
+    };
+  };
+}
+
+function pressedState(down$, win) {
+  const primary = event => event.button === 0;
+  return xs.merge(
+    down$.filter(primary).mapTo(true),
+    win.events('mouseup', true).filter(primary).mapTo(false),
+    win.events('blur').mapTo(false)
+  ).startWith(false);
+}
+
+function main({DOM, Window}) {
+  const down$ = DOM.select('.handle').events('mousedown');
+  const pressed$ = pressedState(down$, Window);
+  return {
+    DOM: pressed$.map(pressed =>
+      button('.handle', pressed ? 'Release anywhere on this page' : 'Press here')
+    ),
+  };
+}
+
+run(main, {
+  DOM: makeDOMDriver('#app'),
+  Window: makeWindowDriver(window),
+});
+```
+
+There is no `Window` sink. `fromEvent` installs the listener when its
+stream starts and removes it when the stream stops. The two events use
+different phases for a reason:
+
+- Capture `mouseup` so a child stopping propagation during bubbling
+  cannot hide a release from the driver.
+- Listen for `blur` on the window without capture. Moving focus between
+  two inputs on the page should not cancel the drag.
+
+Try releasing elsewhere on the page, then try switching to another
+window while holding the button down. Both should restore **Press here**.
+A release outside the browser may never reach the page. Treat losing focus as
+a separate cancellation signal. If neither event reaches the window,
+the driver cannot detect the release.
+
+To test the state calculation without a browser, pass `pressedState` a
+stream of presses and a source whose `events(type)` returns a test stream
+for that type. A primary press, a secondary release and a window blur
+should yield `false, true, false`, including the initial value. The
+secondary release contributes no value.
+
 ## How to make drivers
 
 You should only be reading this section if you have clear intentions to make a driver and expose it as a library (unless it's a one-liner driver). Typically, when writing a Cycle.js app, you do not need to create your own drivers.
