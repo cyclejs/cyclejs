@@ -115,16 +115,66 @@ function main(source) {
 
 ## Error handling
 
-You can handle errors using standard xstream or RxJS operators. The response stream is a stream of streams, i.e. each response will be its own stream so usually you want to catch errors for that single response stream:
+If a poll fails and the view stops updating, check two things separately.
+Did the next request leave the browser? Did its result reach the view?
+
+`HTTP.select()` emits a stream **for each request**. An error ends that
+individual stream. Replace it there, before flattening, so the listener
+can still receive the next poll. For the periodic `/ping` example above,
+keep `httpResponse$$` and replace the `httpResponse$` definition and
+its listener with this example:
 
 ```js
-sources.HTTP
-  .select('hello')
-  .map((response$) =>
-    response$.replaceError(() => xs.of(errorObject))
-  ).flatten()
+const result$ = httpResponse$$
+  .map(response$ =>
+    response$
+      .map(response => ({ok: true, status: response.status}))
+      .replaceError(() => xs.of({ok: false}))
+  )
+  .flatten();
+
+result$.addListener({
+  next: result => console.log(result.ok ? result.status : 'failed'),
+  error: err => console.error(err),
+  complete: () => console.log('done'),
+});
 ```
-For more information, refer to the [xstream documentation for replaceError](https://github.com/staltz/xstream#replaceError) or the [RxJS documention for catch](https://github.com/Reactive-Extensions/RxJS/blob/master/doc/api/core/operators/catch.md).
+
+The fallback emits one failure value and completes only that poll.
+The next tick supplies a new request. Recovery does not retry the failed one.
+
+Moving `replaceError` **after** `flatten()` changes what gets replaced.
+The first error now replaces the entire sequence of results with
+`xs.of({ok: false})`. That emits once and completes. This listener will
+never see another poll. In RxJS, the equivalent choice is where you put
+`catchError`: apply it to each response inside the projection passed to
+`mergeMap` (concurrent) or `switchMap` (latest only).
+
+### Check with two consecutive polls
+
+Use a local test server that answers the first request with HTTP 500 and
+the second with HTTP 200. Keep both responses faster than the polling
+interval so a newer request cannot displace a pending response.
+Use the default status handling, leave progress events off and keep
+`result$` as the only application listener to individual responses.
+Reset the server between runs. Watch the server log and the listener's
+`next` and `complete` calls. For the last two rows, move the
+`.replaceError(...)` call to immediately after `.flatten()`.
+
+| Recovery location | Request setting | Server returns | Listener sees |
+| --- | --- | --- | --- |
+| Inside each response | Default | 500, 200 | Failure, then success with status 200 |
+| Inside each response | `lazy: true` | 500, 200 | Failure, then success with status 200 |
+| After flattening | Default | 500, 200 | Failure, then completion |
+| After flattening | `lazy: true` | 500 only | Failure, then completion |
+
+By default the driver subscribes to each response itself. That is why
+the server can still see traffic after the result listener has completed.
+With `lazy: true` on each request, the driver leaves that subscription to
+the application. Once the only consumer has completed, a later tick can
+still emit a request object without starting a network request.
+
+See [xstream's replaceError](https://github.com/staltz/xstream#replaceError).
 
 ## More information
 
